@@ -1,3 +1,4 @@
+using FlowPilot.Infrastructure.Auth;
 using FlowPilot.Infrastructure.Identity;
 using FlowPilot.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -27,6 +28,7 @@ public static class DependencyInjection
         });
 
         services.AddIdentityStore();
+        services.AddTokenIssuing();
 
         // The default test (CanConnectAsync) swallows the exception, which leaves an unexplained "Unhealthy" in the
         // logs. Opening the connection lets the exception propagate: the health check service logs it (Npgsql

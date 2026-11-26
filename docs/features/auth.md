@@ -534,6 +534,7 @@ Native mode has no cookies, so no CSRF check.
 ```
 
 - All bound with `AddOptions<T>().Bind(...).Validate(...).ValidateOnStart()`. Messages name the setting, never the value.
+  - _Found in implementation:_ the build-time OpenAPI generator **does** start the host (in Production, with no secrets, locally and in CI), so `ValidateOnStart` would break `dotnet build`. `ValidateOnStart` is therefore skipped only while `BuildTimeDocumentGeneration.IsActive` (the entry assembly is `GetDocument.Insider`, the check ASP.NET Core documents for this). Every real run still fails fast.
   - `JwtOptions`: key valid base64 ≥ 32 bytes; issuer and audience not blank; `AccessTokenMinutes` 5–60.
   - `RefreshTokenOptions`: `IdleDays` 1–90; `AbsoluteDays` ≥ `IdleDays` and ≤ 365; `ReuseGraceSeconds` 0–120; `CleanupIntervalHours` 0–168 (0 disables the sweep; tests use it).
   - `ProxyOptions`: §4.10.
