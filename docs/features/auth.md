@@ -211,6 +211,8 @@ Extra index: **partial** `IX_RefreshTokens_FamilyId_Active` on `("FamilyId") WHE
 
 **Growth and cleanup:** while used, a device rotates about every 14 minutes (≈ 32 rows per 8 h of active use). Rows are kept until their own `ExpiresAt` so reuse detection works for a token's whole life. A row is ~150 bytes, so even heavy use is kilobytes per user. A small hosted sweep deletes rows with `ExpiresAt < now` (§4.15).
 
+**No index on `ExpiresAt` (deliberate, approved 2026-11-26).** This departs from the backend rule "index every filter column". Only the background sweep filters on `ExpiresAt` alone. Without an index it scans the table: about a millisecond at portfolio scale, and seconds only at millions of rows. With one, every refresh would pay **two extra index writes**. The successor insert is one. The revocation update is the other: it's never a HOT update, because `RevokedAt` is in the partial index's predicate, so every index gets a new entry. That would move cost from a 6-hourly background job onto the hottest write path. **Revisit trigger:** the sweep's logged duration (§4.15) regularly exceeds ~1 s, or the table passes ~1M rows. The fix is an expand-only migration with `CREATE INDEX CONCURRENTLY` (Npgsql `IsCreatedConcurrently()`), which doesn't block writes.
+
 Configuration lives in `Infrastructure/Persistence/Configurations/ApplicationUserConfiguration.cs` and `RefreshTokenConfiguration.cs`. The human creates the migration (hands-on rule): `dotnet ef migrations add InitialAuth -p backend/src/FlowPilot.Infrastructure -s backend/src/FlowPilot.Infrastructure`.
 
 ### 3.4 Identity options (code, not config)
@@ -551,6 +553,7 @@ Native mode has no cookies, so no CSRF check.
   - It runs only while Render is awake, which means there's traffic and Neon is awake too. At worst it wakes Neon once per interval while Render idles before spinning down (seconds of compute).
   - Batching via `Take` inside `ExecuteDeleteAsync` is _unverified_ on Npgsql. Fallback: `ExecuteSqlInterpolatedAsync` with a `ctid IN (SELECT … LIMIT 1000)` subquery.
   - Errors are logged and the loop continues; a failed sweep never crashes the host.
+  - **Every completed sweep logs** `RefreshTokenSweepCompleted {DeletedCount, Batches, ElapsedMs}` at Information. Elapsed time comes from `TimeProvider.GetTimestamp()`/`GetElapsedTime()`, so tests can control it. The log carries counts and timing only, never ids or hashes. It's the evidence for the `ExpiresAt` index revisit trigger (§3.3). A sweep that takes longer than 1 s also logs `RefreshTokenSweepSlow` at **Warning**, so crossing the trigger shows up without anyone reading Information logs. The threshold is a constant, not config.
 
 ### 4.16 OpenAPI and client regeneration
 
@@ -959,7 +962,7 @@ Fixture: `PostgresFixture` migrates once. `ApiFactory` adds default `Jwt:Signing
 - **Rate limiting:** login, register and session limits → 429 + `Retry-After`; IPv6 same `/64` shares a bucket.
 - **Endpoint guard:** every `/api/**` endpoint requires authorization except the four allowlisted.
 - **Startup:** Production without signing key or proxy secret → throws naming it; short values throw; the Development proxy value in Production throws; Development without a signing key starts.
-- **Cleanup:** seed expired and live rows; run `DeleteExpiredAsync(now, batchSize: 2)` → only expired rows gone, across several batches.
+- **Cleanup:** seed expired and live rows; run `DeleteExpiredAsync(now, batchSize: 2)` → only expired rows gone, across several batches. `RefreshTokenSweepCompleted` is logged with the right `DeletedCount` and `Batches`, and contains no ids or hashes.
 - **Log safety:** capture logs across register, login, refresh (incl. reuse), logout, logout-all, `/api/me` and a wrong-secret request; assert no captured message or exception contains the password, any access or refresh token, its base64 hash, `Bearer `, `__Host-fp_rt=` or the proxy secret.
 - **Existing** health, version, forwarded-headers, CORS and error-handling tests stay green.
 
@@ -1020,7 +1023,7 @@ Conventional Commits, no Claude signature. The human runs every `dotnet ef`, `gi
 12. [backend] Refresh endpoint + `RefreshSessionHandler`. Tests: rotation, reuse, grace, concurrency, expiry, stamp, web/native. → `feat(backend): refresh endpoint with rotation and reuse detection`
 13. [backend] Logout + logout-all. Tests incl. immediate access-token revocation and deletion-style revocation. → `feat(backend): sign out and sign out everywhere`
 14. [backend] Rate limiter policies (`auth-login`, `auth-register`, `auth-session`) partitioned by client context; 429 problem details. Tests. → `feat(backend): rate limit auth endpoints`
-15. [backend] `RefreshTokenCleanupService` + test. → `feat(backend): sweep expired refresh tokens`
+15. [backend] `RefreshTokenCleanupService` + test (including the `RefreshTokenSweepCompleted` and `RefreshTokenSweepSlow` logs, §4.15). → `feat(backend): sweep expired refresh tokens`
 16. [backend] Log-safety integration test (+ fixes). → `test(backend): no credentials in logs`
 17. [infra] `render.yaml`: `Jwt__SigningKey` and `Proxy__SharedSecret` with `sync: false`. → `chore(deploy): declare auth secrets`
 18. [docs] Runbook: generating and setting both secrets before merge, rotating them (signing key: invisible; proxy secret: Render first, then Pages + redeploy, expect minutes of web 403/429), emergency sign-out SQL, privilege check, native smoke test, client-IP and spoofing checks, deleting a test user. README "Run locally". `backend/CLAUDE.md` (`/api` group, per-endpoint `AllowAnonymous`, `ICurrentUser`, client context, never log credentials). → `docs: auth operations and local setup`
