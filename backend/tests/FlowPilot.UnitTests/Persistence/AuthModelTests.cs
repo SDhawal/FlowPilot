@@ -22,6 +22,14 @@ public sealed class AuthModelTests : IDisposable
     private IEntityType Tokens => Model.FindEntityType(typeof(RefreshToken)).ShouldNotBeNull();
 
     [Fact]
+    public void Every_model_change_is_covered_by_a_migration()
+    {
+        // Compares the model with the latest migration snapshot; no database needed. Fails when someone
+        // changes an entity or configuration and forgets `dotnet ef migrations add`.
+        _db.Database.HasPendingModelChanges().ShouldBeFalse();
+    }
+
+    [Fact]
     public void Has_identity_user_tables_but_no_role_tables()
     {
         var tables = Model.GetEntityTypes().Select(e => e.GetTableName()).ToList();
