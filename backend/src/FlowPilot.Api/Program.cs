@@ -1,4 +1,6 @@
+using FlowPilot.Api.Auth;
 using FlowPilot.Api.ClientContext;
+using FlowPilot.Api.OpenApi;
 using FlowPilot.Api.Endpoints;
 using FlowPilot.Application;
 using FlowPilot.Infrastructure;
@@ -18,8 +20,9 @@ builder.Services.AddInfrastructure(builder.Configuration);
 
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddClientContext();
+builder.Services.AddJwtAuthentication();
 builder.Services.AddProblemDetails();
-builder.Services.AddOpenApi();
+builder.Services.AddOpenApi(options => options.AddBearerSecurity());
 
 // Render terminates TLS at its proxy and forwards plain HTTP. Its proxy IPs aren't published,
 // so we trust whoever is directly connected: safe only because the container is reachable
@@ -65,6 +68,8 @@ app.UseStatusCodePages();
 // Decides whether the request came through our web proxy and fixes the client IP for everything after it.
 app.UseClientContext();
 app.UseCors("web");
+app.UseAuthentication();
+app.UseAuthorization();
 
 if (app.Environment.IsDevelopment())
 {
@@ -72,6 +77,7 @@ if (app.Environment.IsDevelopment())
 }
 
 app.MapHealthEndpoints();
+app.MapApiEndpoints();
 
 app.Run();
 
