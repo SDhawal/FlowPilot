@@ -11,6 +11,9 @@ public sealed class ApiFactory(
 {
     public static readonly string TestSigningKey = Convert.ToBase64String(Enumerable.Repeat((byte)1, 32).ToArray());
 
+    /// <summary>Test-only proxy secret (32 bytes of 0x02): what a test "proxy" sends to be trusted.</summary>
+    public static readonly string TestProxySecret = Convert.ToBase64String(Enumerable.Repeat((byte)2, 32).ToArray());
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment(environment);
@@ -21,11 +24,20 @@ public sealed class ApiFactory(
                 ["ConnectionStrings:Default"] = connectionString,
                 // Test-only key (32 bytes of 0x01), so every environment the tests use starts. Overridable.
                 ["Jwt:SigningKey"] = TestSigningKey,
+                ["Proxy:SharedSecret"] = TestProxySecret,
                 ["RefreshTokens:CleanupIntervalHours"] = "0",
             };
+            // A null override removes the test default, so the environment's appsettings value applies.
             foreach (var (key, value) in settings ?? new Dictionary<string, string?>())
             {
-                values[key] = value;
+                if (value is null)
+                {
+                    values.Remove(key);
+                }
+                else
+                {
+                    values[key] = value;
+                }
             }
 
             config.AddInMemoryCollection(values);

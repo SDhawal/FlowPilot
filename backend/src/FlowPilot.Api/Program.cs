@@ -1,3 +1,4 @@
+using FlowPilot.Api.ClientContext;
 using FlowPilot.Api.Endpoints;
 using FlowPilot.Application;
 using FlowPilot.Infrastructure;
@@ -16,6 +17,7 @@ builder.Services.AddApplication();
 builder.Services.AddInfrastructure(builder.Configuration);
 
 builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddClientContext();
 builder.Services.AddProblemDetails();
 builder.Services.AddOpenApi();
 
@@ -60,6 +62,8 @@ if (!app.Environment.IsDevelopment())
 
 app.UseExceptionHandler();
 app.UseStatusCodePages();
+// Decides whether the request came through our web proxy and fixes the client IP for everything after it.
+app.UseClientContext();
 app.UseCors("web");
 
 if (app.Environment.IsDevelopment())

@@ -466,6 +466,11 @@ The handler reads `ICurrentUser.RequiredUserId` and projects with `AsNoTracking`
   6. Direct: `ClientIp = Connection.RemoteIpAddress` (after forwarded headers, `ForwardLimit = 1`, unchanged). `X-FlowPilot-Client-IP` and `X-FlowPilot-Proxy-Origin` are **removed** so nothing downstream reads unverified values.
   7. The result goes into an `IClientContextFeature { IPAddress? ClientIp; bool IsWebProxy; string? ProxyOrigin }` on `HttpContext.Features`.
 - Rate limiter partitions, the transport mode (§4.1) and the CSRF check (§4.11) all read this feature, never the raw headers.
+- _Found in implementation (PR A task 6):_
+  - `X-FlowPilot-Client-IP` and `X-FlowPilot-Proxy-Origin` are removed in **every** case, not only for direct requests. Downstream code can then only read the feature, which enforces the rule above.
+  - The client IP must be a single plain address. `IPAddress.TryParse` alone accepts loose forms (`"1"` → `0.0.0.1`, `"203.0.113"` → `203.0.0.113`), so an IPv4 value needs exactly three dots. IPv4-mapped IPv6 is unwrapped to IPv4, so one client gets one rate-limit key.
+  - The middleware reads the secret on the first request, not in its constructor, because the build-time OpenAPI run builds the pipeline without secrets. Real runs have already validated the secret at startup.
+  - The IPv6 `/64` partition key (listed under unit tests in §8.1) belongs to the rate limiter and is built and tested in task 14.
 
 **IP resolution rules**
 

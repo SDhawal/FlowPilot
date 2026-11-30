@@ -1,4 +1,6 @@
 using System.Reflection;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 
 namespace FlowPilot.Infrastructure;
 
@@ -12,4 +14,15 @@ public static class BuildTimeDocumentGeneration
 
     public static bool IsActive { get; } =
         string.Equals(Assembly.GetEntryAssembly()?.GetName().Name, GeneratorAssembly, StringComparison.Ordinal);
+
+    /// <summary>
+    /// <c>ValidateOnStart</c> for every real run: a bad secret stops the app at startup. Skipped only for the
+    /// build-time generator, which has no secrets (locally or in CI) and never serves a request.
+    /// </summary>
+    public static OptionsBuilder<TOptions> ValidateOnStartOutsideDocumentGeneration<TOptions>(this OptionsBuilder<TOptions> builder)
+        where TOptions : class
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        return IsActive ? builder : builder.ValidateOnStart();
+    }
 }
