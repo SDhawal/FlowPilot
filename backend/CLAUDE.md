@@ -36,10 +36,32 @@ Domain must not reference EF Core. Api must not contain business logic.
 - Rate limiter policy `"ai"`: per-user fixed window + daily cap. Cap input length.
 - Treat user text as data in prompts (delimit it); never let it change instructions.
 
+## Auth (docs/features/auth.md, ADR-0004)
+
+- **Secure by default:** every endpoint under `/api` requires a valid session (`MapGroup("/api").RequireAuthorization()`).
+  Anonymous endpoints opt out **per endpoint** with `.AllowAnonymous()`, never on a group (any `IAllowAnonymous`
+  in metadata disables authorization). `EndpointAuthorizationGuardTests` fails on an unprotected `/api` endpoint
+  that isn't on its allowlist.
+- **Current user:** handlers take `ICurrentUser` and use `RequiredUserId` (throws when anonymous). Never take a user
+  id from the request body or route.
+- **Per-request session check:** a valid JWT isn't enough. `OnTokenValidated` checks the user exists, the token's
+  stamp hash is current and its session (refresh family) is active. Never cache it.
+- **Client context:** rate limiting, cookie vs body mode and CSRF read `HttpContext.GetClientContext()`, never raw
+  `X-FlowPilot-*` headers (they're stripped). Auth endpoints call `AuthTransport.Resolve` before any side effect.
+- **Errors:** expected failures are `Result<T>`/`Error`; `ToProblem()` is the only place that picks status codes.
+  Auth wording lives in `AuthErrors`.
+- **Never log credentials or personal data:** ids only (no emails, IPs, tokens, cookies, secrets). Request/response
+  records override `ToString()`. `LogSafetyTests` runs every flow at Trace and fails on any leak.
+- Application has no logging package: security events go through `IAuthEventLog`.
+
 ## Config & secrets
 
-- Local: `dotnet user-secrets` for `Gemini:ApiKey`, `ConnectionStrings:Default`, `Jwt:SigningKey`.
-- Production: environment variables on Render. Nothing secret in `appsettings*.json`.
+- Local: nothing required for auth. Development uses a random per-process JWT key and the committed, non-secret
+  Development proxy value. `dotnet user-secrets` (after `user-secrets init`) for `Gemini:ApiKey` later.
+- Production: environment variables on Render (`Jwt__SigningKey`, `Proxy__SharedSecret`, …). Nothing secret in
+  `appsettings*.json`. Startup fails fast without them. See `docs/runbooks/auth.md`.
+- Options: `AddOptions<T>().BindConfiguration(...)` + an `IValidateOptions<T>` + `ValidateOnStartOutsideDocumentGeneration()`
+  (the build-time OpenAPI generator starts the host without secrets). Messages name the setting, never the value.
 
 ## Migrations & deployment (ADR-0003)
 

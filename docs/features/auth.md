@@ -862,7 +862,7 @@ No new tables, columns or token logic.
 - Same-repo branch previews stay (only the owner pushes branches). They share the production secret, which is acceptable given its small blast radius (§4.10).
 - The `*.flowpilot-64c.pages.dev` CORS wildcard is removed in PR D (previews no longer need cross-origin access).
 
-### 7.9 Delivery checks (human-run; in `docs/runbooks/deploy.md`)
+### 7.9 Delivery checks (human-run; PR A's steps are in `docs/runbooks/auth.md`, linked from `deploy.md`)
 
 **Before merging PR A**
 
