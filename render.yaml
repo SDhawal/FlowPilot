@@ -30,3 +30,9 @@ services:
         value: https://flowpilot-64c.pages.dev
       - key: Cors__AllowedOrigins__1
         value: https://*.flowpilot-64c.pages.dev
+      # Signs access tokens. Base64 of 32 random bytes. Set in the dashboard: docs/runbooks/auth.md §1.
+      - key: Jwt__SigningKey
+        sync: false
+      # Proves a request came through our Pages proxy. Same value as Pages' PROXY_SHARED_SECRET (PR B).
+      - key: Proxy__SharedSecret
+        sync: false

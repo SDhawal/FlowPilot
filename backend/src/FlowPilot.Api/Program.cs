@@ -1,3 +1,7 @@
+using FlowPilot.Api.Auth;
+using FlowPilot.Api.ClientContext;
+using FlowPilot.Api.OpenApi;
+using FlowPilot.Api.RateLimiting;
 using FlowPilot.Api.Endpoints;
 using FlowPilot.Application;
 using FlowPilot.Infrastructure;
@@ -16,8 +20,16 @@ builder.Services.AddApplication();
 builder.Services.AddInfrastructure(builder.Configuration);
 
 builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddClientContext();
+builder.Services.AddJwtAuthentication();
+builder.Services.AddAuthRateLimiting();
 builder.Services.AddProblemDetails();
-builder.Services.AddOpenApi();
+
+// Numbers are numbers. The web defaults also accept "900" for 900, and the OpenAPI generator then documents
+// every integer as "integer or string", so the generated client would have to handle strings we never send.
+builder.Services.ConfigureHttpJsonOptions(options =>
+    options.SerializerOptions.NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.Strict);
+builder.Services.AddOpenApi(options => options.AddBearerSecurity());
 
 // Render terminates TLS at its proxy and forwards plain HTTP. Its proxy IPs aren't published,
 // so we trust whoever is directly connected: safe only because the container is reachable
@@ -60,7 +72,13 @@ if (!app.Environment.IsDevelopment())
 
 app.UseExceptionHandler();
 app.UseStatusCodePages();
+// Decides whether the request came through our web proxy and fixes the client IP for everything after it.
+app.UseClientContext();
 app.UseCors("web");
+app.UseAuthentication();
+app.UseAuthorization();
+// After the client context (the bucket key) and authorization (so anonymous junk on protected routes is a cheap 401).
+app.UseRateLimiter();
 
 if (app.Environment.IsDevelopment())
 {
@@ -68,6 +86,7 @@ if (app.Environment.IsDevelopment())
 }
 
 app.MapHealthEndpoints();
+app.MapApiEndpoints();
 
 app.Run();
 

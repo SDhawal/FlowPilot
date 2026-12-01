@@ -111,7 +111,8 @@ Do these in order. Each step needs something from the one before it. You (the hu
    - check the branch is `main` (switch it if the Blueprint was created from a feature branch). After the merge, also point the **Blueprint's** sync branch at `main` (Blueprints → your Blueprint → Settings), or later `render.yaml` changes won't sync;
    - copy the **Deploy Hook** URL (it's a secret: anyone with it can trigger deploys).
 7. Note the service URL. Render usually adds a suffix, e.g. `https://flowpilot-api-9e2u.onrender.com` (ours).
-8. Check the API before going further: `/health/version` should return a commit SHA, `/health/ready` should return `Healthy`. If readiness is `503`, Render's logs show the exact cause (e.g. `28P01: password authentication failed`). Test the password independently with `docker run --rm -it postgres:17 psql "host=<host> dbname=flowpilot user=flowpilot_app sslmode=require"`, which prompts for it, then re-paste the **whole** value into Render.
+8. Add the auth secrets `Jwt__SigningKey` and `Proxy__SharedSecret` (Environment tab): see [auth runbook §1](auth.md#1-before-merging-pr-a-one-time). Outside Development the API won't start without them.
+9. Check the API before going further: `/health/version` should return a commit SHA, `/health/ready` should return `Healthy`. If readiness is `503`, Render's logs show the exact cause (e.g. `28P01: password authentication failed`). Test the password independently with `docker run --rm -it postgres:17 psql "host=<host> dbname=flowpilot user=flowpilot_app sslmode=require"`, which prompts for it, then re-paste the **whole** value into Render.
 
 ### 1.4 Wire them together
 
@@ -152,6 +153,8 @@ Do these in order. Each step needs something from the one before it. You (the hu
 | Browser console shows a CORS error                       | the page's origin isn't in `Cors__AllowedOrigins__*` (Pages project name changed?) → fix `render.yaml`                               |
 | Render service **suspended**                             | a free limit was hit (usually 5 GB bandwidth) → wait for the next month. Don't add a card                                            |
 | Neon "compute time quota exceeded"                       | 100 CU-hours used → wait for the next month. Look for something keeping the DB awake                                                 |
+| New version won't start: `Jwt:…` / `Proxy:…` in the log  | an auth secret is missing or invalid on Render → [auth runbook §6](auth.md#6-startup-failures)                                       |
+| Auth problems (401/403/429 storms, reuse warnings)       | → [auth runbook §5](auth.md#5-what-to-watch-in-renders-logs)                                                                         |
 
 ### Roll back
 
@@ -165,6 +168,8 @@ Do these in order. Each step needs something from the one before it. You (the hu
 | `flowpilot_migrator` password | Neon: `ALTER ROLE flowpilot_migrator PASSWORD '…';` → update GitHub secret `NEON_MIGRATIONS_CONNECTION_STRING`                                                                                                    |
 | `flowpilot_app` password      | Neon: `ALTER ROLE flowpilot_app PASSWORD '…';` → update Render `ConnectionStrings__Default` right away (Render restarts the service). The API can't reach the DB between the two steps, so do both in one sitting |
 | Render deploy hook            | Render → Settings → Deploy Hook → **Regenerate** → update GitHub secret `RENDER_DEPLOY_HOOK_URL`                                                                                                                  |
+| `Jwt__SigningKey`             | [auth runbook §3](auth.md#3-rotating-the-secrets): invisible to users                                                                                                                                             |
+| `Proxy__SharedSecret`         | [auth runbook §3](auth.md#3-rotating-the-secrets): Render first, then Pages; minutes of web 403/429 in between                                                                                                    |
 
 After rotating, run **CI → Run workflow** on `main` to prove the pipeline still works. Never paste a secret into an issue, PR, commit or log.
 

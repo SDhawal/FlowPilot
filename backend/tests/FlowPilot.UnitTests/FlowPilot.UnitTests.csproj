@@ -20,7 +20,9 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\src\FlowPilot.Api\FlowPilot.Api.csproj" />
     <ProjectReference Include="..\..\src\FlowPilot.Application\FlowPilot.Application.csproj" />
+    <ProjectReference Include="..\..\src\FlowPilot.Infrastructure\FlowPilot.Infrastructure.csproj" />
   </ItemGroup>
 
 </Project>

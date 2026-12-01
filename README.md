@@ -27,6 +27,16 @@ curl http://localhost:5165/health/live                  # 200 when the process i
 curl http://localhost:5165/health/ready                 # 200 when the database is reachable, else 503
 ```
 
+Auth needs no setup locally. Development makes a random JWT signing key per process (tokens stop working on restart; just sign in again) and uses the committed, non-secret Development proxy value. Try it:
+
+```bash
+curl -s -X POST http://localhost:5165/api/auth/register -H "Content-Type: application/json" \
+  -d '{"email":"me@example.com","password":"correct horse battery"}'   # 201: accessToken + refreshToken
+curl -s http://localhost:5165/api/me -H "Authorization: Bearer <accessToken>"   # 200: id, email, createdAt
+```
+
+Production secrets, rotation and post-deploy checks: [auth runbook](docs/runbooks/auth.md).
+
 Build and test:
 
 ```bash

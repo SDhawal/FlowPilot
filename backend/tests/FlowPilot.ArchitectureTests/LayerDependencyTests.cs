@@ -67,6 +67,20 @@ public sealed class LayerDependencyTests
         result.IsSuccessful.ShouldBeTrue(Failing(result));
     }
 
+    [Fact]
+    public void Api_endpoints_do_not_use_Identity_persistence_types()
+    {
+        // Endpoints talk to Application handlers; ApplicationUser and RefreshToken stay inside Infrastructure.
+        var result = Types.InAssembly(typeof(Program).Assembly)
+            .That()
+            .ResideInNamespace("FlowPilot.Api.Endpoints")
+            .ShouldNot()
+            .HaveDependencyOn("FlowPilot.Infrastructure.Identity")
+            .GetResult();
+
+        result.IsSuccessful.ShouldBeTrue(Failing(result));
+    }
+
     private static string Failing(NetArchTest.Rules.TestResult result) =>
         result.FailingTypeNames is null ? string.Empty : "Violations: " + string.Join(", ", result.FailingTypeNames);
 }
