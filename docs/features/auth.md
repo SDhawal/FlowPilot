@@ -530,7 +530,7 @@ Native mode has no cookies, so no CSRF check.
 "Jwt": { "Issuer": "flowpilot-api", "Audience": "flowpilot-app", "AccessTokenMinutes": 15, "SigningKey": "" },
 "RefreshTokens": { "IdleDays": 14, "AbsoluteDays": 90, "ReuseGraceSeconds": 30, "CleanupIntervalHours": 6 },
 "Proxy": { "SharedSecret": "" },
-"AuthCookie": { "Name": "__Host-fp_rt" },
+"AuthCookie": { "Name": "__Host-fp_rt", "Secure": true },
 "RateLimiting": {
   "Login": { "PermitLimit": 10, "WindowSeconds": 300, "SegmentsPerWindow": 5 },
   "Register": { "PermitLimit": 5, "WindowSeconds": 3600 },
@@ -543,7 +543,7 @@ Native mode has no cookies, so no CSRF check.
   - `JwtOptions`: key valid base64 ≥ 32 bytes; issuer and audience not blank; `AccessTokenMinutes` 5–60.
   - `RefreshTokenOptions`: `IdleDays` 1–90; `AbsoluteDays` ≥ `IdleDays` and ≤ 365; `ReuseGraceSeconds` 0–120; `CleanupIntervalHours` 0–168 (0 disables the sweep; tests use it).
   - `ProxyOptions`: §4.10.
-  - `AuthCookieOptions`: outside Development the name must start with `__Host-`. Development may override it (only if browsers refuse `__Host-` on `http://localhost`, §6.2).
+  - `AuthCookieOptions`: outside Development the name must start with `__Host-` **and** `Secure` must be true. Development may override both, only if browsers refuse `__Host-` on `http://localhost` (§6.2). A `__Host-` name with `Secure = false` is refused in every environment, because browsers silently drop that cookie.
 - **Development only:** an empty signing key is replaced by a random per-process key with a warning (unchanged).
 - **Generating secrets (human):** `openssl rand -base64 48`, or PowerShell `[Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(48))`. Use a different value for each secret.
 - **Locally:** optional `dotnet user-secrets init/set` for a stable signing key (unchanged; README).

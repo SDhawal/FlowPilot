@@ -1,5 +1,6 @@
 using FlowPilot.Application.Auth;
 using FlowPilot.Application.Common;
+using FlowPilot.Infrastructure;
 using FlowPilot.Infrastructure.Auth;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.Extensions.Options;
@@ -41,6 +42,14 @@ public static class AuthenticationSetup
         services.AddAuthorization();
         services.AddHttpContextAccessor();
         services.AddScoped<ICurrentUser, HttpCurrentUser>();
+
+        // Web refresh cookie and the web/native transport decision (§4.1, §4.11).
+        services.AddOptions<AuthCookieOptions>()
+            .BindConfiguration(AuthCookieOptions.SectionName)
+            .ValidateOnStartOutsideDocumentGeneration();
+        services.AddSingleton<IValidateOptions<AuthCookieOptions>, AuthCookieOptionsValidator>();
+        services.AddSingleton<RefreshCookie>();
+        services.AddSingleton<AuthTransport>();
 
         return services;
     }

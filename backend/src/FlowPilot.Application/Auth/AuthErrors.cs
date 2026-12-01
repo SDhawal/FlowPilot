@@ -21,6 +21,10 @@ public static class AuthErrors
     public static Error InvalidCredentials { get; } =
         Error.Unauthorized("Email or password is incorrect", "Email or password is incorrect.");
 
+    /// <summary>403 when a web-mode request fails the CSRF checks, or claims to be web without the proxy (§4.11).</summary>
+    public static Error RequestRejected { get; } =
+        Error.Forbidden("Request rejected", "This request failed a browser security check.");
+
     /// <summary>401 on refresh. Identical for every cause (unknown, expired, revoked, reused, stamp changed).</summary>
     public static Error SessionExpired { get; } =
         Error.Unauthorized("Session expired", "Your session has expired. Sign in again.");
