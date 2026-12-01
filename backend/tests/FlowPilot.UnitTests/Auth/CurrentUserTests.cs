@@ -94,6 +94,9 @@ public sealed class GetCurrentUserHandlerTests
         public Task<AuthUser?> VerifyCredentialsAsync(string email, string password, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
+        public Task<IReadOnlyList<string>> ValidatePasswordAsync(string email, string password, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
         public Task<bool> RotateSecurityStampAsync(Guid userId, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
     }

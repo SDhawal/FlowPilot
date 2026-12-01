@@ -1,3 +1,5 @@
+using FlowPilot.Api.Endpoints.Auth;
+
 namespace FlowPilot.Api.Endpoints;
 
 public static class ApiEndpoints
@@ -15,6 +17,7 @@ public static class ApiEndpoints
         var api = app.MapGroup(Prefix).RequireAuthorization();
 
         api.MapMeEndpoints();
+        api.MapAuthEndpoints();
 
         return app;
     }

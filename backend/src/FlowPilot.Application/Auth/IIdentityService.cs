@@ -15,6 +15,12 @@ public interface IIdentityService
     Task<Result<AuthUser>> CreateUserAsync(string email, string password, CancellationToken cancellationToken);
 
     /// <summary>
+    /// Runs the password policy (length, unique characters, not containing the email) without creating anything,
+    /// so registration can report every failed rule for both fields at once. Returns the failed rules' messages.
+    /// </summary>
+    Task<IReadOnlyList<string>> ValidatePasswordAsync(string email, string password, CancellationToken cancellationToken);
+
+    /// <summary>
     /// Checks a password and applies lockout. Returns <c>null</c> for an unknown email, a wrong password
     /// or a locked account alike, and takes about the same time in each case, so callers can't tell them apart.
     /// </summary>

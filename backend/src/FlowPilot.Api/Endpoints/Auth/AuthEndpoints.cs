@@ -1,0 +1,65 @@
+using FlowPilot.Api.Auth;
+using FlowPilot.Application.Auth;
+using FlowPilot.Application.Auth.Register;
+using Microsoft.AspNetCore.Http.HttpResults;
+using Microsoft.AspNetCore.Mvc;
+
+namespace FlowPilot.Api.Endpoints.Auth;
+
+/// <summary>
+/// <c>/api/auth/*</c> (docs/features/auth.md §4.3–4.7). The group inherits the <c>/api</c> authorization
+/// requirement; each anonymous endpoint opts out on its own with <c>AllowAnonymous()</c>.
+/// </summary>
+public static partial class AuthEndpoints
+{
+    /// <summary>Auth bodies are tiny; a 4 KB cap stops anyone making us parse (or hash) megabytes.</summary>
+    public const long MaxBodyBytes = 4 * 1024;
+
+    public static RouteGroupBuilder MapAuthEndpoints(this RouteGroupBuilder api)
+    {
+        var auth = api.MapGroup("/auth").WithTags("Auth");
+
+        auth.MapPost("/register", RegisterAsync)
+            .AllowAnonymous()
+            .WithName("Register")
+            .WithMetadata(new RequestSizeLimitAttribute(MaxBodyBytes))
+            .ProducesValidationProblem()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status409Conflict);
+
+        return api;
+    }
+
+    private static async Task<Results<Created<AuthResponse>, ProblemHttpResult>> RegisterAsync(
+        RegisterRequest request,
+        HttpContext context,
+        AuthTransport transport,
+        RegisterHandler handler,
+        ILoggerFactory loggerFactory,
+        CancellationToken cancellationToken)
+    {
+        // Web or native, and the CSRF checks, before anything is created.
+        var mode = transport.Resolve(context);
+        if (mode.IsFailure)
+        {
+            return mode.Error.ToProblem();
+        }
+
+        // JSON with a missing field binds as null; treat it as empty so the validator reports it.
+        var command = new RegisterCommand((request.Email ?? string.Empty).Trim(), request.Password ?? string.Empty);
+        var result = await handler.HandleAsync(command, cancellationToken);
+        if (result.IsFailure)
+        {
+            return result.Error.ToProblem();
+        }
+
+        var session = result.Value;
+        LogUserRegistered(loggerFactory.CreateLogger(typeof(AuthEndpoints)), session.User.Id);
+
+        var refreshForBody = transport.DeliverRefreshToken(context, mode.Value, session.RefreshToken, session.RefreshTokenExpiresAt);
+        return TypedResults.Created("/api/me", AuthResponse.From(session, refreshForBody));
+    }
+
+    [LoggerMessage(EventName = "UserRegistered", Level = LogLevel.Information, Message = "User {UserId} registered")]
+    private static partial void LogUserRegistered(ILogger logger, Guid userId);
+}

@@ -22,6 +22,11 @@ builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddClientContext();
 builder.Services.AddJwtAuthentication();
 builder.Services.AddProblemDetails();
+
+// Numbers are numbers. The web defaults also accept "900" for 900, and the OpenAPI generator then documents
+// every integer as "integer or string", so the generated client would have to handle strings we never send.
+builder.Services.ConfigureHttpJsonOptions(options =>
+    options.SerializerOptions.NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.Strict);
 builder.Services.AddOpenApi(options => options.AddBearerSecurity());
 
 // Render terminates TLS at its proxy and forwards plain HTTP. Its proxy IPs aren't published,

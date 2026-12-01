@@ -252,7 +252,7 @@ Unchanged. Keep the per-request IANA zone convention (`mobile/CLAUDE.md`). A nul
 
 ## 4. API contract
 
-All JSON is camelCase. Timestamps are ISO-8601 UTC (`DateTimeOffset`). Errors are RFC 7807 problem details with `traceId`. Wrong `Content-Type` → 415. Malformed JSON → 400.
+All JSON is camelCase. Numbers are strict JSON numbers (`JsonNumberHandling.Strict`, set in PR A task 10). Otherwise OpenAPI documents every integer as "integer or string". Timestamps are ISO-8601 UTC (`DateTimeOffset`). Errors are RFC 7807 problem details with `traceId`. Wrong `Content-Type` → 415. Malformed JSON → 400.
 
 ### 4.1 Transport modes: web (cookie) and native (body)
 
@@ -787,14 +787,14 @@ Auth screens use `src/ui` primitives. If design foundation hasn't landed, PR C a
 
 ### 7.2 Input limits
 
-| Input                          | Limit                                                                                        |
-| ------------------------------ | -------------------------------------------------------------------------------------------- |
-| email                          | ≤ 254 after trimming; column 256                                                             |
-| password                       | ≤ 128; not trimmed                                                                           |
-| `refreshToken` (body)          | ≤ 128 chars (400 above); must decode to 32 bytes (401 otherwise, no DB call)                 |
-| `X-FlowPilot-Client-IP`        | one IP address, parsed with `IPAddress.TryParse`; anything else is ignored                   |
-| request body on auth endpoints | 4 KB via request-size metadata (whether minimal APIs honour it is checked at implementation) |
-| headers                        | Kestrel defaults                                                                             |
+| Input                          | Limit                                                                                                                                                                                                                                 |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| email                          | ≤ 254 after trimming; column 256                                                                                                                                                                                                      |
+| password                       | ≤ 128; not trimmed                                                                                                                                                                                                                    |
+| `refreshToken` (body)          | ≤ 128 chars (400 above); must decode to 32 bytes (401 otherwise, no DB call)                                                                                                                                                          |
+| `X-FlowPilot-Client-IP`        | one IP address, parsed with `IPAddress.TryParse`; anything else is ignored                                                                                                                                                            |
+| request body on auth endpoints | 4 KB via request-size metadata. **Verified (PR A task 10):** Kestrel honours it on minimal APIs (413). The in-memory `TestServer` doesn't enforce size limits, so that test runs on real Kestrel (`WebApplicationFactory.UseKestrel`) |
+| headers                        | Kestrel defaults                                                                                                                                                                                                                      |
 
 ### 7.3 Token handling, logging and the XSS surface
 

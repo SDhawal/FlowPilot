@@ -53,6 +53,23 @@ public sealed class IdentityService(
             : IdentityErrorMapper.ToError(result.Errors);
     }
 
+    public async Task<IReadOnlyList<string>> ValidatePasswordAsync(string email, string password, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(password);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        // The same validators CreateAsync runs, against a throwaway user that only carries the email.
+        var candidate = new ApplicationUser { UserName = email.Trim(), Email = email.Trim() };
+        var messages = new List<string>();
+        foreach (var validator in userManager.PasswordValidators)
+        {
+            var result = await validator.ValidateAsync(userManager, candidate, password);
+            messages.AddRange(result.Errors.Select(e => e.Description));
+        }
+
+        return messages.Distinct(StringComparer.Ordinal).ToList();
+    }
+
     public async Task<AuthUser?> VerifyCredentialsAsync(string email, string password, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(email);

@@ -16,7 +16,10 @@ public sealed class EndpointAuthorizationGuardTests
         "Host=127.0.0.1;Port=1;Database=flowpilot;Username=x;Password=x;Timeout=2;Command Timeout=2";
 
     /// <summary>Method + route of every endpoint that may be anonymous. Grows in PR A tasks 10–13.</summary>
-    private static readonly HashSet<string> AnonymousAllowlist = new(StringComparer.Ordinal);
+    private static readonly HashSet<string> AnonymousAllowlist = new(StringComparer.Ordinal)
+    {
+        "POST /api/auth/register",
+    };
 
     [Fact]
     public async Task Every_api_endpoint_requires_authorization_unless_allowlisted()
