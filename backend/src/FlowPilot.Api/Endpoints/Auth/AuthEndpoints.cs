@@ -1,6 +1,7 @@
 using FlowPilot.Api.Auth;
 using FlowPilot.Application.Auth;
 using FlowPilot.Application.Auth.Login;
+using FlowPilot.Application.Auth.Logout;
 using FlowPilot.Application.Auth.Refresh;
 using FlowPilot.Application.Auth.Register;
 using Microsoft.AspNetCore.Http.HttpResults;
@@ -46,7 +47,70 @@ public static partial class AuthEndpoints
             .ProducesProblem(StatusCodes.Status401Unauthorized)
             .ProducesProblem(StatusCodes.Status403Forbidden);
 
+        // Anonymous: the refresh token identifies the session, so it works with an expired access token.
+        auth.MapPost("/logout", LogoutAsync)
+            .AllowAnonymous()
+            .WithName("Logout")
+            .WithMetadata(new RequestSizeLimitAttribute(MaxBodyBytes))
+            .ProducesValidationProblem()
+            .ProducesProblem(StatusCodes.Status403Forbidden);
+
+        // NOT anonymous: inherits the /api requirement, so it needs a valid access token. The cookie isn't the
+        // credential here, so a forged cross-site request can't trigger it; the CSRF checks still run because
+        // in web mode it clears the cookie.
+        auth.MapPost("/logout-all", LogoutAllAsync)
+            .WithName("LogoutAll")
+            .WithMetadata(new RequestSizeLimitAttribute(MaxBodyBytes))
+            .ProducesProblem(StatusCodes.Status401Unauthorized)
+            .ProducesProblem(StatusCodes.Status403Forbidden);
+
         return api;
+    }
+
+    private static async Task<Results<NoContent, ProblemHttpResult>> LogoutAsync(
+        HttpContext context,
+        AuthTransport transport,
+        LogoutHandler handler,
+        CancellationToken cancellationToken,
+        [FromBody(EmptyBodyBehavior = Microsoft.AspNetCore.Mvc.ModelBinding.EmptyBodyBehavior.Allow)] RefreshTokenRequest? request = null)
+    {
+        var mode = transport.Resolve(context);
+        if (mode.IsFailure)
+        {
+            return mode.Error.ToProblem();
+        }
+
+        var token = transport.ReadRefreshToken(context, mode.Value, request?.RefreshToken);
+        var result = await handler.HandleAsync(new LogoutCommand(token, FromBody: mode.Value == TransportMode.Native), cancellationToken);
+        if (result.IsFailure)
+        {
+            return result.Error.ToProblem();
+        }
+
+        transport.ClearRefreshToken(context, mode.Value);
+        return TypedResults.NoContent();
+    }
+
+    private static async Task<Results<NoContent, ProblemHttpResult>> LogoutAllAsync(
+        HttpContext context,
+        AuthTransport transport,
+        LogoutAllHandler handler,
+        CancellationToken cancellationToken)
+    {
+        var mode = transport.Resolve(context);
+        if (mode.IsFailure)
+        {
+            return mode.Error.ToProblem();
+        }
+
+        var result = await handler.HandleAsync(cancellationToken);
+        if (result.IsFailure)
+        {
+            return result.Error.ToProblem();
+        }
+
+        transport.ClearRefreshToken(context, mode.Value);
+        return TypedResults.NoContent();
     }
 
     private static async Task<Results<Ok<AuthResponse>, ProblemHttpResult>> RefreshAsync(

@@ -21,6 +21,9 @@ public sealed class EndpointAuthorizationGuardTests
         "POST /api/auth/register",
         "POST /api/auth/login",
         "POST /api/auth/refresh",
+        "POST /api/auth/logout",
+
+        // Deliberately absent: "POST /api/auth/logout-all" must require a valid access token.
     };
 
     [Fact]

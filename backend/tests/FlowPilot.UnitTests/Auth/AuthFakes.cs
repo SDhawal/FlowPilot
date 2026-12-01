@@ -188,6 +188,17 @@ internal sealed class FakeIdentityService : IIdentityService
     public Task<UserSummary?> FindByIdAsync(Guid userId, CancellationToken cancellationToken) =>
         throw new NotSupportedException();
 
-    public Task<bool> RotateSecurityStampAsync(Guid userId, CancellationToken cancellationToken) =>
-        throw new NotSupportedException();
+    public List<Guid> RotatedStamps { get; } = [];
+
+    public bool UserExists { get; set; } = true;
+
+    public Task<bool> RotateSecurityStampAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        if (UserExists)
+        {
+            RotatedStamps.Add(userId);
+        }
+
+        return Task.FromResult(UserExists);
+    }
 }
