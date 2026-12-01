@@ -1,6 +1,7 @@
 using FlowPilot.Api.Auth;
 using FlowPilot.Api.ClientContext;
 using FlowPilot.Api.OpenApi;
+using FlowPilot.Api.RateLimiting;
 using FlowPilot.Api.Endpoints;
 using FlowPilot.Application;
 using FlowPilot.Infrastructure;
@@ -21,6 +22,7 @@ builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddClientContext();
 builder.Services.AddJwtAuthentication();
+builder.Services.AddAuthRateLimiting();
 builder.Services.AddProblemDetails();
 
 // Numbers are numbers. The web defaults also accept "900" for 900, and the OpenAPI generator then documents
@@ -75,6 +77,8 @@ app.UseClientContext();
 app.UseCors("web");
 app.UseAuthentication();
 app.UseAuthorization();
+// After the client context (the bucket key) and authorization (so anonymous junk on protected routes is a cheap 401).
+app.UseRateLimiter();
 
 if (app.Environment.IsDevelopment())
 {

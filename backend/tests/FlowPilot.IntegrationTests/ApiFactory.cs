@@ -26,6 +26,11 @@ public sealed class ApiFactory(
                 ["Jwt:SigningKey"] = TestSigningKey,
                 ["Proxy:SharedSecret"] = TestProxySecret,
                 ["RefreshTokens:CleanupIntervalHours"] = "0",
+                // Most tests share one client IP; real limits would make them trip over each other.
+                // RateLimitingTests lower these on purpose.
+                ["RateLimiting:Login:PermitLimit"] = "100000",
+                ["RateLimiting:Register:PermitLimit"] = "100000",
+                ["RateLimiting:Session:PermitLimit"] = "100000",
             };
             // A null override removes the test default, so the environment's appsettings value applies.
             foreach (var (key, value) in settings ?? new Dictionary<string, string?>())

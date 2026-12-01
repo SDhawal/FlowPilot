@@ -1,4 +1,5 @@
 using FlowPilot.Api.Auth;
+using FlowPilot.Api.RateLimiting;
 using FlowPilot.Application.Auth;
 using FlowPilot.Application.Auth.Login;
 using FlowPilot.Application.Auth.Logout;
@@ -25,39 +26,48 @@ public static partial class AuthEndpoints
         auth.MapPost("/register", RegisterAsync)
             .AllowAnonymous()
             .WithName("Register")
+            .RequireRateLimiting(AuthRateLimiting.Register)
             .WithMetadata(new RequestSizeLimitAttribute(MaxBodyBytes))
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status403Forbidden)
-            .ProducesProblem(StatusCodes.Status409Conflict);
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status429TooManyRequests);
 
         auth.MapPost("/login", LoginAsync)
             .AllowAnonymous()
             .WithName("Login")
+            .RequireRateLimiting(AuthRateLimiting.Login)
             .WithMetadata(new RequestSizeLimitAttribute(MaxBodyBytes))
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status401Unauthorized)
-            .ProducesProblem(StatusCodes.Status403Forbidden);
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status429TooManyRequests);
 
         // Anonymous: the refresh token is the credential, so this works after the access token has expired.
+        // Shares the "auth-session" bucket with logout.
         auth.MapPost("/refresh", RefreshAsync)
             .AllowAnonymous()
             .WithName("RefreshSession")
+            .RequireRateLimiting(AuthRateLimiting.Session)
             .WithMetadata(new RequestSizeLimitAttribute(MaxBodyBytes))
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status401Unauthorized)
-            .ProducesProblem(StatusCodes.Status403Forbidden);
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status429TooManyRequests);
 
         // Anonymous: the refresh token identifies the session, so it works with an expired access token.
         auth.MapPost("/logout", LogoutAsync)
             .AllowAnonymous()
             .WithName("Logout")
+            .RequireRateLimiting(AuthRateLimiting.Session)
             .WithMetadata(new RequestSizeLimitAttribute(MaxBodyBytes))
             .ProducesValidationProblem()
-            .ProducesProblem(StatusCodes.Status403Forbidden);
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status429TooManyRequests);
 
         // NOT anonymous: inherits the /api requirement, so it needs a valid access token. The cookie isn't the
         // credential here, so a forged cross-site request can't trigger it; the CSRF checks still run because
-        // in web mode it clears the cookie.
+        // in web mode it clears the cookie. No rate limit: authenticated, and cheap.
         auth.MapPost("/logout-all", LogoutAllAsync)
             .WithName("LogoutAll")
             .WithMetadata(new RequestSizeLimitAttribute(MaxBodyBytes))

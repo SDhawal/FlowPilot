@@ -512,7 +512,10 @@ Native mode has no cookies, so no CSRF check.
 
 - `auth-session` sizing: each open tab refreshes at load and about every 14 minutes, so a household behind one NAT with several devices and some reload-spamming stays far below 60 per 5 minutes. Refresh tokens can't be brute-forced (256 bits), so this limit is about CPU and DB load, not guessing.
 - Null IP → `"unknown"`. Limits come from `RateLimiting:{Login,Register,Session}:*` in `appsettings.json`; tests lower them.
-- `OnRejected` writes 429 problem details (`title: "Too many attempts"`) with `Retry-After` (whole seconds) when the lease has it.
+- `OnRejected` writes 429 problem details (`title: "Too many attempts"`) with `Retry-After` in whole seconds, rounded up.
+  - _Found in implementation (PR A task 14):_ only the fixed-window limiter (`auth-register`) puts `RetryAfter` on a rejected lease. .NET's sliding-window limiter gives nothing.
+  - For `auth-login` and `auth-session` the API therefore sends the policy's **whole window** (300 s). It's an honest upper bound: by then every earlier attempt has slid out, so a client that waits it out always succeeds. The exact value isn't knowable from the lease.
+  - The sign-in screen's "Try again in N minutes" (§6) keeps working.
 - In-memory, single instance; counters reset on restart (revisit trigger: more than one instance).
 - No CORS concern any more: production web is same-origin, so `Retry-After` is readable without `Access-Control-Expose-Headers`.
 
