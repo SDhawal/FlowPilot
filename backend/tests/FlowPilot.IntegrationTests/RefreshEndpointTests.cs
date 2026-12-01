@@ -108,23 +108,32 @@ public sealed class RefreshEndpointTests(PostgresFixture postgres) : IClassFixtu
     }
 
     [Fact]
-    public async Task Two_tabs_refreshing_at_once_both_stay_signed_in()
+    public async Task Five_concurrent_refreshes_of_one_token_all_stay_signed_in()
     {
         var first = await RegisterNativeAsync();
 
-        var responses = await Task.WhenAll(Enumerable.Range(0, 2).Select(_ =>
+        // §1 acceptance criterion: 5 concurrent requests with the same token.
+        var responses = await Task.WhenAll(Enumerable.Range(0, 5).Select(_ =>
             SendAsync(_factory, AuthRequests.Native(HttpMethod.Post, Path, new { refreshToken = first.RefreshToken }))));
 
-        // One rotates; the other loses the compare-and-set and takes the grace path. Nobody is signed out.
+        // One rotates; the others lose the compare-and-set (or arrive just after) and take the grace path.
         responses.ShouldAllBe(r => r.StatusCode == HttpStatusCode.OK);
-        var familyId = (await RowAsync(first.RefreshToken)).FamilyId;
-        await using var db = postgres.CreateDbContext();
-        (await db.RefreshTokens.CountAsync(t => t.FamilyId == familyId && t.RevokedReason == RefreshTokenRevocationReason.ReuseDetected, Ct))
-            .ShouldBe(0);
+        var tokens = new List<string>();
         foreach (var r in responses)
         {
+            tokens.Add((await r.ReadJsonAsync()).GetProperty("refreshToken").GetString()!);
             r.Dispose();
         }
+
+        tokens.Distinct().Count().ShouldBe(5); // everyone got their own token
+
+        var original = await RowAsync(first.RefreshToken);
+        original.RevokedReason.ShouldBe(RefreshTokenRevocationReason.Rotated);
+        original.ReplacedById.ShouldNotBeNull(); // exactly one request won the rotation
+        await using var db = postgres.CreateDbContext();
+        (await db.RefreshTokens.CountAsync(t => t.FamilyId == original.FamilyId && t.RevokedAt == null, Ct)).ShouldBe(5);
+        (await db.RefreshTokens.CountAsync(
+            t => t.FamilyId == original.FamilyId && t.RevokedReason == RefreshTokenRevocationReason.ReuseDetected, Ct)).ShouldBe(0);
     }
 
     [Fact]

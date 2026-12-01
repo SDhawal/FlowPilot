@@ -76,6 +76,22 @@ public sealed class RefreshSessionHandlerTests
     }
 
     [Fact]
+    public async Task Losing_the_race_to_a_sign_out_everywhere_issues_nothing()
+    {
+        // Review finding (MAJOR 1): request B loses the rotation race; meanwhile the user signs out everywhere,
+        // which changes the stamp. B's second read sees the NEW stamp. It must not mint a token signed with it.
+        var (token, _) = await SignInAsync();
+        _store.LoseNextRotation = true;
+        _store.WhileLosingRotation = () => _store.Owners[Ada.User.Id] = Ada with { SecurityStamp = "NEW-STAMP" };
+
+        var result = await RefreshAsync(token);
+
+        result.Error.ShouldBeSameAs(AuthErrors.SessionExpired);
+        _store.Added.Count.ShouldBe(1); // only the original sign-in; no sibling was inserted
+        _events.Events.ShouldNotContain(e => e.StartsWith("GraceReuse", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task Reuse_inside_the_grace_window_gets_a_sibling()
     {
         var (token, row) = await SignInAsync();

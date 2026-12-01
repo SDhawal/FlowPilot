@@ -841,7 +841,7 @@ No new tables, columns or token logic.
 
 ### 7.6 Account enumeration
 
-- Sign-in reveals nothing (same 401, dummy-hash timing, lockout hidden).
+- Sign-in reveals nothing in its status or body (same 401, lockout hidden). The dummy hash equalises the expensive part of the timing. _Known residual (PR A review):_ a wrong password for a real account also writes `AccessFailedCount` (one more database round trip), so with many samples an existing account is measurably slower. Accepted: register's 409 already reveals the same fact, and both are rate limited.
 - Refresh and logout reveal nothing (same 401 for every cause; logout always 204).
 - Register reveals a taken email (409), which is unavoidable without email confirmation. Capped by 5/h/IP.
 
@@ -1229,3 +1229,25 @@ Unchanged for login, register and lockout. New: `auth-session` 60 / 5 min / IP f
 17. **Duplicate email → 409**; **password policy** min 12 (or 15); **no IANA timezone**; **Development-only ephemeral signing key**; **`/api` requires auth by default** with per-endpoint `AllowAnonymous` and the guard test. (Unchanged from revision 1.)
 18. **Four PRs:** A backend → B proxy → C app → D CORS contract, each verified in production before the next, and the order relative to the design-foundation issue.
 19. **New packages** in §11 (four NuGet, five npm). No Cloudflare packages.
+
+## 13. PR A code review: findings and decisions (2026-12-01)
+
+The `code-reviewer` agent reviewed the whole branch. It found 0 blockers, 2 major, 4 minor and 4 nits. Each claim was verified against the code before acting on it.
+
+**Fixed in PR A**
+
+| Finding | Problem | Fix | Test |
+| --- | --- | --- | --- |
+| MAJOR 1 | After losing the rotation race, the refresh handler re-read the row but didn't re-check the owner's stamp. A refresh racing "sign out everywhere" could mint an access token signed with the **new** stamp, which passed the session check for 15 min. | The stamp check is part of `IssueInFamilyAsync`, so no path can issue without it. `RefreshTokenGraceReuse` is logged only when a sibling is actually issued. | `RefreshSessionHandlerTests.Losing_the_race_to_a_sign_out_everywhere_issues_nothing` |
+| MAJOR 2 | Under READ COMMITTED, revoking a family (or a user) waited on a token being rotated, re-checked only that row, and never saw the successor the rotation inserted. Sign-out, sign-out-everywhere and reuse detection could leave a live token. | `RefreshTokenStore.RevokeActiveAsync` runs the UPDATE at least twice, and again while a pass still finds rows (cap 5). The second statement's fresh snapshot sees the committed successor. Normally one extra no-op indexed UPDATE. | `RefreshTokenStoreTests.Revocation_catches_a_successor_inserted_by_a_concurrent_rotation` (family and user; reproduced failing first) |
+| MINOR 5 | `InTransactionAsync` claimed "safe to retry", but an entity added by a failed attempt would stay tracked and be inserted twice on a retry. Not reachable today (no retrying strategy configured). | `ChangeTracker.Clear()` at the start of each attempt. | (covered by existing transaction tests) |
+| MINOR 6 | The concurrency test used 2 requests; §1 says 5. | 5 concurrent refreshes: all 200, 5 distinct tokens, 5 active rows, the original rotated with `ReplacedById`, no `ReuseDetected`. | `RefreshEndpointTests.Five_concurrent_refreshes_of_one_token_all_stay_signed_in` |
+
+**Accepted or deferred, with reasons**
+
+- **MINOR 3, login timing leaks existence:** accepted and recorded in §7.6. Register's 409 reveals the same fact more cheaply.
+- **MINOR 4, registration isn't atomic** (user committed, then the first token inserted separately): deferred. A failure between the two steps returns a 500 for an account that now exists; a retry gets a 409, and **sign-in works**, so nothing is lost. Wrapping both in one transaction needs care with Identity's unique-violation path (a failed statement aborts a Postgres transaction). Revisit with account deletion.
+- **NIT, the reuse-detected event is logged before commit:** deferred. A failed commit is a 500 and rare; the Warning would then overstate. Fold into a later "outcome after commit" refactor.
+- **NIT, `ProxySecretMismatch` can be used to flood the logs** (a Warning per request, triggerable by anyone): deferred to after PR B. If it shows up in Render's logs, throttle it to once a minute per process.
+- **NIT, `CreateLogger` per request** in `AuthEndpoints`: cosmetic; deferred.
+- **NIT, web registration doesn't replace an existing browser session** as login does: deferred to PR C, where the app decides whether a signed-in user can reach the register screen at all.

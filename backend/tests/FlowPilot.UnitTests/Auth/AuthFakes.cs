@@ -20,6 +20,9 @@ internal sealed class FakeRefreshTokenStore : IRefreshTokenStore
     /// <summary>Set to make the next TryRotate lose, as if a concurrent request rotated first.</summary>
     public bool LoseNextRotation { get; set; }
 
+    /// <summary>Runs at the moment the rotation is lost, to simulate something else happening meanwhile.</summary>
+    public Action? WhileLosingRotation { get; set; }
+
     public IReadOnlyList<Row> Rows => _rows;
 
     public Task<T> InTransactionAsync<T>(Func<CancellationToken, Task<T>> work, CancellationToken cancellationToken) =>
@@ -55,6 +58,7 @@ internal sealed class FakeRefreshTokenStore : IRefreshTokenStore
             Revoke(row, now, RefreshTokenRevocationReason.Rotated);
             row.ReplacedById = winner.Id;
             _rows.Add(winner);
+            WhileLosingRotation?.Invoke();
             return Task.FromResult(false);
         }
 

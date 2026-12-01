@@ -103,6 +103,50 @@ public sealed class RefreshTokenStoreTests(PostgresFixture postgres) : IClassFix
         (await b).ShouldBeFalse();
     }
 
+    [Theory]
+    [InlineData("family")]
+    [InlineData("user")]
+    public async Task Revocation_catches_a_successor_inserted_by_a_concurrent_rotation(string scope)
+    {
+        // Review finding (MAJOR 2). Under READ COMMITTED, an UPDATE that waits on a locked row re-checks that row
+        // but never sees rows the other transaction inserted. Sign-out must still end the session.
+        var user = await AddUserAsync();
+        var token = await AddTokenAsync(user);
+        var successor = NewToken(user, familyId: token.FamilyId);
+        await using var dbA = postgres.CreateDbContext();
+        await using var dbB = postgres.CreateDbContext();
+        var storeA = new RefreshTokenStore(dbA);
+        var storeB = new RefreshTokenStore(dbB);
+        var aRotated = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseA = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        // A: a refresh in flight. Rotates T and inserts S, then holds its transaction open.
+        var refresh = storeA.InTransactionAsync(
+            async ct =>
+            {
+                await storeA.TryRotateAsync(token.Id, successor.Id, Now, ct);
+                await storeA.AddAsync(successor, ct);
+                aRotated.SetResult();
+                await releaseA.Task;
+                return true;
+            },
+            Ct);
+        await aRotated.Task;
+
+        // B: sign-out (or sign out everywhere) arrives now. It blocks on T's row lock.
+        var revoke = scope == "family"
+            ? storeB.RevokeFamilyAsync(token.FamilyId, RefreshTokenRevocationReason.Logout, Now, Ct)
+            : storeB.RevokeAllForUserAsync(user.Id, RefreshTokenRevocationReason.LogoutAll, Now, Ct);
+        await Task.Delay(300, Ct);
+        revoke.IsCompleted.ShouldBeFalse();
+
+        releaseA.SetResult();
+        await refresh;
+        (await revoke).ShouldBe(1); // S: T was already rotated by A
+
+        (await ReadAsync(successor.Id)).RevokedAt.ShouldNotBeNull(); // the session is really over
+    }
+
     [Fact]
     public async Task A_failed_unit_of_work_rolls_back_everything()
     {

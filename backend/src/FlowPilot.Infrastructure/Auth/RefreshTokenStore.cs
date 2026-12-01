@@ -40,6 +40,9 @@ public sealed class RefreshTokenStore(AppDbContext db) : IRefreshTokenStore, IEx
             (db, work),
             async (_, state, ct) =>
             {
+                // A retried attempt must start clean: an entity added by a failed attempt would otherwise still be
+                // tracked, and the retry's SaveChanges would insert it a second time.
+                state.db.ChangeTracker.Clear();
                 await using var transaction = await state.db.Database.BeginTransactionAsync(ct);
                 var result = await state.work(ct);
                 await transaction.CommitAsync(ct);
@@ -125,13 +128,48 @@ public sealed class RefreshTokenStore(AppDbContext db) : IRefreshTokenStore, IEx
 
     public Task<int> RevokeFamilyAsync(
         Guid familyId, RefreshTokenRevocationReason reason, DateTimeOffset now, CancellationToken cancellationToken) =>
-        db.RefreshTokens
-            .Where(t => t.FamilyId == familyId && t.RevokedAt == null)
-            .ExecuteUpdateAsync(set => set.SetProperty(t => t.RevokedAt, now).SetProperty(t => t.RevokedReason, reason), cancellationToken);
+        RevokeActiveAsync(t => t.FamilyId == familyId, reason, now, cancellationToken);
 
     public Task<int> RevokeAllForUserAsync(
         Guid userId, RefreshTokenRevocationReason reason, DateTimeOffset now, CancellationToken cancellationToken) =>
-        db.RefreshTokens
-            .Where(t => t.UserId == userId && t.RevokedAt == null)
-            .ExecuteUpdateAsync(set => set.SetProperty(t => t.RevokedAt, now).SetProperty(t => t.RevokedReason, reason), cancellationToken);
+        RevokeActiveAsync(t => t.UserId == userId, reason, now, cancellationToken);
+
+    /// <summary>The most passes one revocation makes; each extra one only runs if the previous pass still found rows.</summary>
+    internal const int MaxRevocationPasses = 5;
+
+    /// <summary>
+    /// Revokes every active row in scope, including a successor that a concurrent refresh is inserting right now.
+    /// </summary>
+    /// <remarks>
+    /// Under READ COMMITTED, an UPDATE picks its rows from a snapshot taken when the statement starts. If it waits on a
+    /// row that a refresh has locked, it re-checks that row once the refresh commits, but it never sees the successor
+    /// the refresh inserted. So one statement could revoke nothing and leave the new token alive.
+    /// The first pass has already waited for any in-flight rotation to commit, so a second statement (a fresh snapshot)
+    /// sees the successor. Keep going while a pass still finds rows (a chain of rotations), up to a small cap.
+    /// Normally pass two finds nothing: one extra indexed UPDATE that touches no rows.
+    /// </remarks>
+    private async Task<int> RevokeActiveAsync(
+        System.Linq.Expressions.Expression<Func<RefreshToken, bool>> scope,
+        RefreshTokenRevocationReason reason,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        var total = 0;
+        var pass = 0;
+        int revoked;
+        do
+        {
+            revoked = await db.RefreshTokens
+                .Where(scope)
+                .Where(t => t.RevokedAt == null)
+                .ExecuteUpdateAsync(
+                    set => set.SetProperty(t => t.RevokedAt, now).SetProperty(t => t.RevokedReason, reason),
+                    cancellationToken);
+            total += revoked;
+            pass++;
+        }
+        while (pass < 2 || (revoked > 0 && pass < MaxRevocationPasses));
+
+        return total;
+    }
 }

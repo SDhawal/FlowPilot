@@ -60,10 +60,12 @@ public sealed class RefreshSessionHandler(
             var successorId = Guid.CreateVersion7();
             if (await store.TryRotateAsync(row.Id, successorId, now, ct))
             {
-                return await IssueInFamilyAsync(row, row.Owner, successorId, now, ct);
+                return await IssueInFamilyAsync(row, successorId, now, ct);
             }
 
             // Lost the race: another request rotated it a moment ago. Read what it left and carry on below.
+            // This is a fresh read: the owner's stamp may have changed since the first one (sign out everywhere
+            // in between), which is why IssueInFamilyAsync re-checks it.
             row = await store.FindByHashAsync(hash, ct);
             if (row is null)
             {
@@ -77,8 +79,13 @@ public sealed class RefreshSessionHandler(
             if (now - rotatedAt <= options.ReuseGrace && await store.FamilyHasActiveTokenAsync(row.FamilyId, now, ct))
             {
                 // Two tabs or a retry: same client, a moment apart. Give it a sibling instead of signing everyone out.
-                events.RefreshTokenGraceReuse(row.UserId, row.FamilyId);
-                return await IssueInFamilyAsync(row, row.Owner!, Guid.CreateVersion7(), now, ct);
+                var sibling = await IssueInFamilyAsync(row, Guid.CreateVersion7(), now, ct);
+                if (sibling.IsSuccess)
+                {
+                    events.RefreshTokenGraceReuse(row.UserId, row.FamilyId); // only when a sibling really was issued
+                }
+
+                return sibling;
             }
 
             // Outside the window (or the family is already dead): someone else is holding an old token.
@@ -92,10 +99,19 @@ public sealed class RefreshSessionHandler(
         return AuthErrors.SessionExpired;
     }
 
-    /// <summary>A new token in the same family: same session id, same stamp hash, same absolute cap.</summary>
+    /// <summary>
+    /// A new token in the same family: same session id, same stamp hash, same absolute cap.
+    /// The stamp check lives here, not only at the first read, so no path can issue a token after the user's stamp
+    /// changed: a token signed with the <em>new</em> stamp would pass the per-request session check for 15 minutes.
+    /// </summary>
     private async Task<Result<IssuedSession>> IssueInFamilyAsync(
-        StoredRefreshToken previous, AuthUser owner, Guid id, DateTimeOffset now, CancellationToken ct)
+        StoredRefreshToken previous, Guid id, DateTimeOffset now, CancellationToken ct)
     {
+        if (previous.Owner is not { } owner || !StampHasher.Matches(owner.SecurityStamp, previous.StampHash))
+        {
+            return AuthErrors.SessionExpired;
+        }
+
         var refresh = RefreshTokenFactory.Create();
         var expiresAt = RefreshTokenLifetime.Next(now, previous.FamilyExpiresAt, options);
 
