@@ -560,7 +560,9 @@ Native mode has no cookies, so no CSRF check.
   - (d) `pg_cron` on Neon: needs an always-on compute (burns CU-hours).
 - **Recommendation: (b)** `RefreshTokenCleanupService` (Infrastructure): `PeriodicTimer` every `CleanupIntervalHours` (first run 5 minutes after start), `ExecuteDeleteAsync` on `ExpiresAt < now` in batches of 1,000 until a batch is short. Free, ~40 lines, bounded garbage.
   - It runs only while Render is awake, which means there's traffic and Neon is awake too. At worst it wakes Neon once per interval while Render idles before spinning down (seconds of compute).
-  - Batching via `Take` inside `ExecuteDeleteAsync` is _unverified_ on Npgsql. Fallback: `ExecuteSqlInterpolatedAsync` with a `ctid IN (SELECT … LIMIT 1000)` subquery.
+  - Batching via `Take` inside `ExecuteDeleteAsync` was _unverified_ on Npgsql. **Verified (PR A task 15):** `Where(ExpiresAt < now).OrderBy(Id).Take(n).ExecuteDeleteAsync()` deletes in true batches against Postgres 17, so the raw-SQL fallback isn't needed.
+  - _Structure as built:_ `RefreshTokenStore.DeleteExpiredBatchAsync` (via `IExpiredRefreshTokenDeleter`), then `RefreshTokenSweeper` (the batch loop and both logs; one cut-off time per sweep), then `RefreshTokenCleanupService` (the hosted loop, a fresh DI scope per sweep, `RefreshTokenSweepFailed` at Error on failure).
+  - _Testing note:_ since .NET 10, `BackgroundService` starts `ExecuteAsync` on a background thread. Tests that drive the loop with a `FakeTimeProvider` must let it register its first delay before advancing the clock.
   - Errors are logged and the loop continues; a failed sweep never crashes the host.
   - **Every completed sweep logs** `RefreshTokenSweepCompleted {DeletedCount, Batches, ElapsedMs}` at Information. Elapsed time comes from `TimeProvider.GetTimestamp()`/`GetElapsedTime()`, so tests can control it. The log carries counts and timing only, never ids or hashes. It's the evidence for the `ExpiresAt` index revisit trigger (§3.3). A sweep that takes longer than 1 s also logs `RefreshTokenSweepSlow` at **Warning**, so crossing the trigger shows up without anyone reading Information logs. The threshold is a constant, not config.
 
@@ -1182,7 +1184,7 @@ Unchanged for login, register and lockout. New: `auth-session` 60 / 5 min / IP f
 - **openapi-fetch 0.17 middleware can replace a response and replay the request body** (§6.6). Fallback: a wrapper.
 - **Minimal API nullable body** (`RefreshTokenRequest?`) with an empty body and no `Content-Type`. Integration test; fallback: read the body manually.
 - **`UseStatusCodePages` writes problem details for a 401 produced by `context.Fail` in `OnTokenValidated`.** Integration test; fallback: `OnChallenge`.
-- **EF `ExecuteDeleteAsync` with `Take` on Npgsql** (§4.15). Fallback SQL given.
+- ~~**EF `ExecuteDeleteAsync` with `Take` on Npgsql** (§4.15).~~ Verified in PR A task 15: works.
 - **Partial index (`HasFilter`) and check constraints generated as intended.** Schema test.
 - **Safari ITP doesn't cap our cookie's lifetime.** It's set by an HTTP response from the site's own host (Pages), not by script or a third-party IP. Checked manually in Safari over a few days; if capped to 7 days, idle sessions shorter than 14 days on Safari are the only effect.
 - **Web Locks and BroadcastChannel** on the browsers we test (Safari 15.4+). Feature-detected; the grace window covers the gap.

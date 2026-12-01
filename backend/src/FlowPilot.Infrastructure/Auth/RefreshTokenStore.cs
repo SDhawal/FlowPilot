@@ -11,8 +11,24 @@ namespace FlowPilot.Infrastructure.Auth;
 /// Writes that change state are single statements (<c>ExecuteUpdateAsync</c>), so they're atomic on their own
 /// and need no tracked entities.
 /// </summary>
-public sealed class RefreshTokenStore(AppDbContext db) : IRefreshTokenStore
+public sealed class RefreshTokenStore(AppDbContext db) : IRefreshTokenStore, IExpiredRefreshTokenDeleter
 {
+    /// <summary>
+    /// Expired rows are useless: a token past its own <c>ExpiresAt</c> can't refresh, and reuse detection only matters
+    /// while a token could still be presented. Rows are deleted in batches so one sweep never holds a long lock.
+    /// Revoked-but-unexpired rows are kept on purpose: reuse detection needs them until they expire.
+    /// </summary>
+    public Task<int> DeleteExpiredBatchAsync(DateTimeOffset now, int batchSize, CancellationToken cancellationToken)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(batchSize, 1);
+
+        return db.RefreshTokens
+            .Where(t => t.ExpiresAt < now)
+            .OrderBy(t => t.Id)
+            .Take(batchSize)
+            .ExecuteDeleteAsync(cancellationToken);
+    }
+
     public Task<T> InTransactionAsync<T>(Func<CancellationToken, Task<T>> work, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(work);

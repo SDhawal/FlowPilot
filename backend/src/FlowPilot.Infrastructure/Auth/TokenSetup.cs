@@ -25,8 +25,18 @@ public static class TokenSetup
 
         services.AddSingleton<IAccessTokenIssuer, JwtAccessTokenIssuer>();
         services.AddScoped<ISessionValidator, SessionValidator>();
-        services.AddScoped<IRefreshTokenStore, RefreshTokenStore>();
+        // One store instance per scope serves both roles.
+        services.AddScoped<RefreshTokenStore>();
+        services.AddScoped<IRefreshTokenStore>(sp => sp.GetRequiredService<RefreshTokenStore>());
+        services.AddScoped<IExpiredRefreshTokenDeleter>(sp => sp.GetRequiredService<RefreshTokenStore>());
         services.AddSingleton<IAuthEventLog, AuthEventLog>();
+
+        // Expired-row cleanup (§4.15): a scoped sweeper, run by a background loop.
+        services.AddScoped(sp => new RefreshTokenSweeper(
+            sp.GetRequiredService<IExpiredRefreshTokenDeleter>(),
+            sp.GetRequiredService<TimeProvider>(),
+            sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<RefreshTokenSweeper>>()));
+        services.AddHostedService<RefreshTokenCleanupService>();
 
         return services;
     }
