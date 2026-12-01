@@ -8,6 +8,12 @@ public sealed record RegisterRequest(string Email, string Password)
     public override string ToString() => "RegisterRequest { … }"; // never the password in a log
 }
 
+/// <summary>Sign in (docs/features/auth.md §4.4).</summary>
+public sealed record LoginRequest(string Email, string Password)
+{
+    public override string ToString() => "LoginRequest { … }"; // never the password in a log
+}
+
 /// <summary>The public view of an account. Exactly three properties.</summary>
 public sealed record UserResponse(Guid Id, string Email, DateTimeOffset CreatedAt)
 {

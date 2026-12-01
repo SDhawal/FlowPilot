@@ -3,6 +3,7 @@ using FlowPilot.Application.Common;
 using FlowPilot.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Npgsql;
 
 namespace FlowPilot.Infrastructure.Identity;
@@ -12,11 +13,12 @@ namespace FlowPilot.Infrastructure.Identity;
 /// <see cref="UserManager{TUser}"/> methods take no <see cref="CancellationToken"/>, so cancellation is
 /// checked before each call. A started database write is allowed to finish.
 /// </remarks>
-public sealed class IdentityService(
+public sealed partial class IdentityService(
     UserManager<ApplicationUser> userManager,
     AppDbContext db,
     DummyPasswordHash dummyHash,
-    TimeProvider timeProvider) : IIdentityService
+    TimeProvider timeProvider,
+    ILogger<IdentityService> logger) : IIdentityService
 {
     private const string EmailIndex = "EmailIndex";
     private const string UserNameIndex = "UserNameIndex";
@@ -88,6 +90,13 @@ public sealed class IdentityService(
         if (!await userManager.CheckPasswordAsync(user, password))
         {
             await userManager.AccessFailedAsync(user); // locks the account after MaxFailedAccessAttempts
+            if (await userManager.IsLockedOutAsync(user))
+            {
+                // Logged once, when the lock starts: locked accounts are turned away above without reaching here.
+                // Visible to us, never to the caller (they get the same 401 as any wrong password).
+                LogUserLockedOut(logger, user.Id);
+            }
+
             return null;
         }
 
@@ -131,6 +140,10 @@ public sealed class IdentityService(
         new(
             new UserSummary(user.Id, user.Email!, user.CreatedAt),
             user.SecurityStamp ?? throw new InvalidOperationException("Identity didn't set a security stamp."));
+
+    [LoggerMessage(EventName = "UserLockedOut", Level = LogLevel.Warning,
+        Message = "User {UserId} locked out after too many failed sign-ins")]
+    private static partial void LogUserLockedOut(ILogger logger, Guid userId);
 
     private static bool IsDuplicateAccount(DbUpdateException ex) =>
         ex.InnerException is PostgresException

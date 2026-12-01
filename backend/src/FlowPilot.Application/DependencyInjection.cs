@@ -1,5 +1,6 @@
 using FlowPilot.Application.Auth;
 using FlowPilot.Application.Auth.GetCurrentUser;
+using FlowPilot.Application.Auth.Login;
 using FlowPilot.Application.Auth.Register;
 using FluentValidation;
 using Microsoft.Extensions.DependencyInjection;
@@ -14,9 +15,11 @@ public static class DependencyInjection
         services.AddScoped<SessionIssuer>();
         services.AddScoped<GetCurrentUserHandler>();
         services.AddScoped<RegisterHandler>();
+        services.AddScoped<LoginHandler>();
 
         // Validators are registered by hand (FluentValidation's DI package isn't a dependency). Stateless: singletons.
         services.AddSingleton<IValidator<RegisterCommand>, RegisterValidator>();
+        services.AddSingleton<IValidator<LoginCommand>, LoginValidator>();
 
         return services;
     }

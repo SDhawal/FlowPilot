@@ -1,5 +1,6 @@
 using FlowPilot.Api.Auth;
 using FlowPilot.Application.Auth;
+using FlowPilot.Application.Auth.Login;
 using FlowPilot.Application.Auth.Register;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
@@ -27,7 +28,48 @@ public static partial class AuthEndpoints
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status409Conflict);
 
+        auth.MapPost("/login", LoginAsync)
+            .AllowAnonymous()
+            .WithName("Login")
+            .WithMetadata(new RequestSizeLimitAttribute(MaxBodyBytes))
+            .ProducesValidationProblem()
+            .ProducesProblem(StatusCodes.Status401Unauthorized)
+            .ProducesProblem(StatusCodes.Status403Forbidden);
+
         return api;
+    }
+
+    private static async Task<Results<Ok<AuthResponse>, ProblemHttpResult>> LoginAsync(
+        LoginRequest request,
+        HttpContext context,
+        AuthTransport transport,
+        LoginHandler handler,
+        ILoggerFactory loggerFactory,
+        CancellationToken cancellationToken)
+    {
+        var mode = transport.Resolve(context);
+        if (mode.IsFailure)
+        {
+            return mode.Error.ToProblem();
+        }
+
+        // Web: the session this browser already has (if any) gets replaced. Native never sends cookies.
+        var previous = transport.ReadRefreshToken(context, mode.Value, bodyToken: null);
+        var command = new LoginCommand((request.Email ?? string.Empty).Trim(), request.Password ?? string.Empty, previous);
+        var result = await handler.HandleAsync(command, cancellationToken);
+        if (result.IsFailure)
+        {
+            if (result.Error == AuthErrors.InvalidCredentials)
+            {
+                LogLoginFailed(loggerFactory.CreateLogger(typeof(AuthEndpoints))); // no email: that's personal data
+            }
+
+            return result.Error.ToProblem();
+        }
+
+        var session = result.Value;
+        var refreshForBody = transport.DeliverRefreshToken(context, mode.Value, session.RefreshToken, session.RefreshTokenExpiresAt);
+        return TypedResults.Ok(AuthResponse.From(session, refreshForBody));
     }
 
     private static async Task<Results<Created<AuthResponse>, ProblemHttpResult>> RegisterAsync(
@@ -62,4 +104,7 @@ public static partial class AuthEndpoints
 
     [LoggerMessage(EventName = "UserRegistered", Level = LogLevel.Information, Message = "User {UserId} registered")]
     private static partial void LogUserRegistered(ILogger logger, Guid userId);
+
+    [LoggerMessage(EventName = "LoginFailed", Level = LogLevel.Information, Message = "Sign-in failed")]
+    private static partial void LogLoginFailed(ILogger logger);
 }

@@ -19,6 +19,7 @@ public sealed class EndpointAuthorizationGuardTests
     private static readonly HashSet<string> AnonymousAllowlist = new(StringComparer.Ordinal)
     {
         "POST /api/auth/register",
+        "POST /api/auth/login",
     };
 
     [Fact]
