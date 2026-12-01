@@ -1,6 +1,7 @@
 using FlowPilot.Api.Auth;
 using FlowPilot.Application.Auth;
 using FlowPilot.Application.Auth.Login;
+using FlowPilot.Application.Auth.Refresh;
 using FlowPilot.Application.Auth.Register;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
@@ -36,7 +37,48 @@ public static partial class AuthEndpoints
             .ProducesProblem(StatusCodes.Status401Unauthorized)
             .ProducesProblem(StatusCodes.Status403Forbidden);
 
+        // Anonymous: the refresh token is the credential, so this works after the access token has expired.
+        auth.MapPost("/refresh", RefreshAsync)
+            .AllowAnonymous()
+            .WithName("RefreshSession")
+            .WithMetadata(new RequestSizeLimitAttribute(MaxBodyBytes))
+            .ProducesValidationProblem()
+            .ProducesProblem(StatusCodes.Status401Unauthorized)
+            .ProducesProblem(StatusCodes.Status403Forbidden);
+
         return api;
+    }
+
+    private static async Task<Results<Ok<AuthResponse>, ProblemHttpResult>> RefreshAsync(
+        HttpContext context,
+        AuthTransport transport,
+        RefreshSessionHandler handler,
+        CancellationToken cancellationToken,
+        [FromBody(EmptyBodyBehavior = Microsoft.AspNetCore.Mvc.ModelBinding.EmptyBodyBehavior.Allow)] RefreshTokenRequest? request = null)
+    {
+        var mode = transport.Resolve(context);
+        if (mode.IsFailure)
+        {
+            return mode.Error.ToProblem();
+        }
+
+        var token = transport.ReadRefreshToken(context, mode.Value, request?.RefreshToken);
+        var command = new RefreshSessionCommand(token, FromBody: mode.Value == TransportMode.Native);
+        var result = await handler.HandleAsync(command, cancellationToken);
+        if (result.IsFailure)
+        {
+            if (result.Error.Kind == Application.Common.ErrorKind.Unauthorized)
+            {
+                // The browser's cookie is dead whatever the cause; remove it so it isn't sent again.
+                transport.ClearRefreshToken(context, mode.Value);
+            }
+
+            return result.Error.ToProblem();
+        }
+
+        var session = result.Value;
+        var refreshForBody = transport.DeliverRefreshToken(context, mode.Value, session.RefreshToken, session.RefreshTokenExpiresAt);
+        return TypedResults.Ok(AuthResponse.From(session, refreshForBody));
     }
 
     private static async Task<Results<Ok<AuthResponse>, ProblemHttpResult>> LoginAsync(

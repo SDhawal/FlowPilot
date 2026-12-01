@@ -14,6 +14,15 @@ public sealed record LoginRequest(string Email, string Password)
     public override string ToString() => "LoginRequest { … }"; // never the password in a log
 }
 
+/// <summary>
+/// Refresh or sign out (docs/features/auth.md §4.5–4.6). Native clients send the token here; web clients send an
+/// empty body (or <c>{}</c>) and the token travels in the cookie. A body token is ignored in web mode.
+/// </summary>
+public sealed record RefreshTokenRequest(string? RefreshToken)
+{
+    public override string ToString() => "RefreshTokenRequest { … }"; // never the token in a log
+}
+
 /// <summary>The public view of an account. Exactly three properties.</summary>
 public sealed record UserResponse(Guid Id, string Email, DateTimeOffset CreatedAt)
 {

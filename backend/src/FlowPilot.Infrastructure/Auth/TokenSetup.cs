@@ -26,6 +26,7 @@ public static class TokenSetup
         services.AddSingleton<IAccessTokenIssuer, JwtAccessTokenIssuer>();
         services.AddScoped<ISessionValidator, SessionValidator>();
         services.AddScoped<IRefreshTokenStore, RefreshTokenStore>();
+        services.AddSingleton<IAuthEventLog, AuthEventLog>();
 
         return services;
     }

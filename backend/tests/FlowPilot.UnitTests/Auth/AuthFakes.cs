@@ -40,10 +40,21 @@ internal sealed class FakeRefreshTokenStore : IRefreshTokenStore
         var row = _rows.Single(r => r.Id == tokenId);
         if (LoseNextRotation)
         {
-            // Simulate the other request winning: it rotated this row a moment ago.
+            // Simulate the other request winning: it rotated this row a moment ago and inserted its successor.
             LoseNextRotation = false;
+            var winner = new Row
+            {
+                Id = Guid.CreateVersion7(),
+                UserId = row.UserId,
+                FamilyId = row.FamilyId,
+                TokenHash = Guid.NewGuid().ToByteArray().Concat(Guid.NewGuid().ToByteArray()).ToArray(),
+                StampHash = row.StampHash,
+                ExpiresAt = now.AddDays(14) < row.FamilyExpiresAt ? now.AddDays(14) : row.FamilyExpiresAt,
+                FamilyExpiresAt = row.FamilyExpiresAt,
+            };
             Revoke(row, now, RefreshTokenRevocationReason.Rotated);
-            row.ReplacedById = Guid.CreateVersion7();
+            row.ReplacedById = winner.Id;
+            _rows.Add(winner);
             return Task.FromResult(false);
         }
 
@@ -119,6 +130,19 @@ internal sealed class FakeRefreshTokenStore : IRefreshTokenStore
 
         public Guid? ReplacedById { get; set; }
     }
+}
+
+/// <summary>Records auth events so tests can assert that an alarm was (or wasn't) raised.</summary>
+internal sealed class FakeAuthEventLog : IAuthEventLog
+{
+    public List<string> Events { get; } = [];
+
+    public void RefreshTokenGraceReuse(Guid userId, Guid familyId) => Events.Add($"GraceReuse:{familyId}");
+
+    public void RefreshTokenReuseDetected(Guid userId, Guid familyId) => Events.Add($"ReuseDetected:{familyId}");
+
+    public void SessionRevoked(Guid userId, Guid? familyId, RefreshTokenRevocationReason reason) =>
+        Events.Add($"SessionRevoked:{familyId}:{reason}");
 }
 
 /// <summary>Issues recognisable fake access tokens: "access:{user}:{session}:{stamp}".</summary>

@@ -20,6 +20,7 @@ public sealed class EndpointAuthorizationGuardTests
     {
         "POST /api/auth/register",
         "POST /api/auth/login",
+        "POST /api/auth/refresh",
     };
 
     [Fact]
