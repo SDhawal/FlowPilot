@@ -484,6 +484,21 @@ The handler reads `ICurrentUser.RequiredUserId` and projects with `AsNoTracking`
 
 **How it interacts with Render's `X-Forwarded-For`.** Unchanged for direct traffic. For proxied traffic Render appends the Cloudflare egress IP, which becomes `RemoteIpAddress` and is then overridden by the verified header. We deliberately don't use `CF-Connecting-IP` on the API side: Cloudflare sets its own value on Worker subrequests (reportedly a fixed Cloudflare address, _unverified_), and a direct caller can send any `CF-*` header to Render.
 
+**Production finding (2026-12-02, after PR A deployed): the right-most `X-Forwarded-For` entry is _not_ the client for direct traffic.**
+
+- **Check 3** (11 failed sign-ins from one laptop straight to Render): eleven 401s, and no 429. Each request landed in a different rate-limit bucket, so the right-most entry must vary per request: an intermediate hop (likely a Cloudflare edge or a Render load-balancer node), not the caller.
+- **Check 3b** (the same 11 with the real proxy secret and a fixed `X-FlowPilot-Client-IP`): ten 403s, then 429. The limiter works, so only the IP source is wrong.
+- Render's documentation doesn't say which header carries the client IP, or how many hops `X-Forwarded-For` contains.
+
+**Impact:** per-IP limits are effectively off for direct (native) callers. Per-account lockout and web traffic through the proxy are unaffected.
+
+**Plan:**
+
+1. A temporary diagnostic endpoint, `GET /api/debug/forwarding` (branch `fix/client-ip-diagnostics`). It requires sign-in, shows the caller only their own raw forwarding headers, is hidden from OpenAPI and logs nothing. Read it from two networks, and with spoofed values.
+2. A fix PR sets the rule the evidence supports (a `ForwardLimit` or a header that Render overwrites), removes the endpoint, and records Render's real behaviour here.
+
+**This blocks PR B** (§11).
+
 **Threat model of the secret.** Whoever has it can choose their own rate-limit bucket and get cookie mode. It doesn't let anyone act as a user. That's why one secret shared by production and same-repo previews is acceptable, and why a leak is a rotation chore, not an incident. **Fork previews would receive it** (preview secrets are available to preview Functions), so fork previews must be off (§7.8).
 
 **Startup validation:** outside Development, `Proxy:SharedSecret` must be valid base64 of ≥ 32 bytes and must not equal the committed Development value. Development uses that committed value from `appsettings.Development.json` (not a secret; the dev proxy sends the same one). The `Testing` environment gets a key from `ApiFactory`.

@@ -1,3 +1,4 @@
+using FlowPilot.Api.Diagnostics;
 using FlowPilot.Api.Endpoints.Auth;
 
 namespace FlowPilot.Api.Endpoints;
@@ -18,6 +19,9 @@ public static class ApiEndpoints
 
         api.MapMeEndpoints();
         api.MapAuthEndpoints();
+
+        // TEMPORARY: removed in the client-IP fix PR. Inherits the group's authorization requirement.
+        api.MapForwardingDiagnostics();
 
         return app;
     }
