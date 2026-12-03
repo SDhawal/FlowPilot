@@ -1,5 +1,6 @@
 using FlowPilot.Api.Auth;
 using FlowPilot.Api.ClientContext;
+using FlowPilot.Api.Diagnostics;
 using FlowPilot.Api.OpenApi;
 using FlowPilot.Api.RateLimiting;
 using FlowPilot.Api.Endpoints;
@@ -61,6 +62,9 @@ builder.Services.AddOptions<CorsOptions>().Configure<IConfiguration>((options, c
     }));
 
 var app = builder.Build();
+
+// TEMPORARY (client-IP diagnostics): record the forwarding headers before UseForwardedHeaders rewrites them.
+app.UseRawForwardingCapture();
 
 // First in the pipeline, so everything after it sees the client's scheme and IP.
 // Off in Development: nothing sits in front of Kestrel locally, and trusting the headers
